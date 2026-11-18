@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<title>CAPx Trade Channels</title>
+<style>
+:root{--bg:#0b1020;--card:#131a2e;--line:#1f2a47;--tx:#eaf0ff;--mut:#8b97b8;--ac:#2f7bff;--up:#22c55e;--dn:#ef4444}
+*{box-sizing:border-box;margin:0;font-family:-apple-system,Segoe UI,Roboto,sans-serif}
+body{background:var(--bg);color:var(--tx);padding:16px 16px 90px}
+h1{font-size:15px;color:var(--mut);font-weight:500}
+.big{font-size:36px;font-weight:700;font-variant-numeric:tabular-nums;margin:6px 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.item{padding:12px 0;border-bottom:1px solid var(--line)}.item:last-child{border:0}
+.mut{color:var(--mut);font-size:13px}.b{font-weight:600}
+.btn{background:var(--ac);color:#fff;border:0;border-radius:12px;padding:10px 16px;font-size:15px;font-weight:600}
+.btn.s{background:#1c2540;color:var(--tx)}.btn.d{background:var(--dn)}
+nav{position:fixed;bottom:0;left:0;right:0;background:#0e1427;border-top:1px solid var(--line);display:flex;padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;border:0;color:var(--mut);font-size:13px;padding:8px}nav button.on{color:var(--ac);font-weight:700}
+.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end}
+.sheet{background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:18px 18px 28px}
+input{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:12px;padding:12px;font-size:17px;margin:10px 0}
+.warn{font-size:12px;color:var(--mut);margin-top:8px;line-height:1.4}
+</style></head><body>
+<div id="app"><p class="mut">Загрузка…</p></div>
+<nav><button data-t="home" class="on">Главная</button><button data-t="market">Биржа</button><button data-t="port">Портфель</button></nav>
+<div id="m"></div>
+<script>
+const tg=window.Telegram.WebApp;tg.ready();tg.expand();
+let S=null,tab='home';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=(n,d=2)=>Number(n).toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d});
+async function api(action,d={}){
+  const r=await fetch('/api/app',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData,action,...d})});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||'Ошибка');return j;
+}
+function total(){let t=S.usd;S.channels.forEach(c=>{t+=(S.hold[c.id]||0)*Number(c.last_price)});return t}
+function chRow(c,btn){
+  const q=S.hold[c.id]||0;
+  return `<div class="item row" data-id="${c.id}"><div><div class="b">${esc(c.title)}</div><div class="mut">${esc(c.category||'')}${q?' · '+f(q,0)+' долей':''}</div></div>
+  <div style="text-align:right"><div class="b">$${f(c.last_price,4)}</div><div class="mut">${btn}</div></div></div>`;
+}
+function render(){
+  if(!S)return;let h='';
+  if(tab==='home'){
+    h=`<h1>Привет, ${esc(S.name)}</h1><div class="mut" style="margin-top:14px">Общая стоимость портфеля</div>
+    <div class="big">$${f(total())}</div>
+    <div class="card row"><div><div class="mut">Доступно для покупок</div><div class="b">$${f(S.usd)}</div></div><button class="btn s" data-go="market">Торговать</button></div>
+    <div class="card"><div class="b" style="margin-bottom:6px">Популярные каналы</div>${S.channels.slice(0,5).map(c=>chRow(c,'Открыть')).join('')}</div>
+    <p class="warn">Стартовый тестовый баланс. Цена доли показывает последнюю сделку на платформе и не гарантирует возможность продать по этой цене.</p>`;
+  }else if(tab==='market'){
+    h=`<h1>Биржа</h1><div class="card" style="margin-top:12px">${S.channels.map(c=>chRow(c,'Купить / продать')).join('')}</div>`;
+  }else{
+    const hs=S.channels.filter(c=>S.hold[c.id]);
+    h=`<h1>Портфель</h1><div class="big">$${f(total())}</div>
+    <div class="card row"><span class="mut">Деньги</span><span class="b">$${f(S.usd)}</span></div>
+    <div class="card">${hs.length?hs.map(c=>`<div class="item row" data-id="${c.id}"><div><div class="b">${esc(c.title)}</div><div class="mut">${f(S.hold[c.id],0)} долей</div></div><div class="b">$${f(S.hold[c.id]*c.last_price)}</div></div>`).join(''):'<p class="mut">Долей пока нет. Купите первую на вкладке «Биржа».</p>'}</div>`;
+  }
+  $('app').innerHTML=h;
+  document.querySelectorAll('[data-id]').forEach(e=>e.onclick=()=>sheet(e.dataset.id));
+  document.querySelectorAll('[data-go]').forEach(e=>e.onclick=()=>setTab(e.dataset.go));
+}
+function setTab(t){tab=t;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));render()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
+function sheet(id){
+  const c=S.channels.find(x=>x.id===id),q=S.hold[id]||0;
+  $('m').innerHTML=`<div class="modal"><div class="sheet">
+  <div class="row"><div class="b" style="font-size:18px">${esc(c.title)}</div><button class="btn s" id="x">✕</button></div>
+  <div class="mut">Цена доли $${f(c.last_price,4)} · у вас ${f(q,0)} · доступно $${f(S.usd)}</div>
+  <input id="q" type="number" inputmode="decimal" placeholder="Количество долей">
+  <div class="mut" id="est">Комиссия 0,5%</div>
+  <div class="row" style="margin-top:14px;gap:10px"><button class="btn" id="buy" style="flex:1">Купить</button><button class="btn d" id="sell" style="flex:1">Продать</button></div>
+  <p class="warn">Доля — учётная единица платформы, привязанная к каналу. Она не даёт прав на канал и доход.</p></div></div>`;
+  $('x').onclick=()=>$('m').innerHTML='';
+  $('q').oninput=()=>{const n=Number($('q').value)||0;$('est').textContent='≈ $'+f(n*c.last_price)+' + комиссия 0,5%'};
+  const go=async side=>{
+    const n=Number($('q').value);if(!(n>0))return tg.showAlert('Введите количество');
+    $('buy').disabled=$('sell').disabled=true;
+    try{S={...S,...(await api('trade',{channel:id,side,qty:n}))};$('m').innerHTML='';render();tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred('success')}
+    catch(e){tg.showAlert(e.message);$('buy').disabled=$('sell').disabled=false}
+  };
+  $('buy').onclick=()=>go('buy');$('sell').onclick=()=>go('sell');
+}
+api('me').then(s=>{S=s;render()}).catch(e=>{$('app').innerHTML='<p class="mut">'+esc(e.message)+'</p>'});
+</script></body></html>
